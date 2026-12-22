@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Save for Later</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f5d8a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#f7f6f2;--surface:#fff;--text:#1d2327;--muted:#69727a;--line:#e2e0d8;--accent:#2f5d8a;--accent-text:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#16191c;--surface:#1f2327;--text:#e7e9ea;--muted:#8c969e;--line:#2f353a;--accent:#7fb0e0;--accent-text:#101417;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Georgia,serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto;padding:32px 20px 60px}
+h1{font-size:28px;margin:0 0 20px;font-weight:600}
+form{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}
+textarea{flex:1;min-width:0;min-height:48px;max-height:200px;resize:vertical;padding:12px 14px;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:8px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:12px 14px}
+button.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+textarea:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#msg{min-height:22px;color:var(--muted);font-size:14px;margin:0 0 12px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--muted);font-size:14px;margin-bottom:8px}
+.link{border:none;background:none;color:var(--muted);padding:4px;text-decoration:underline;font-size:14px}
+.tabs button{border:none;background:none;color:var(--muted);padding:4px 8px;font-size:14px;border-radius:6px}
+.tabs button[aria-pressed=true]{background:var(--surface);color:var(--text);border:1px solid var(--line)}
+ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+li{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--line)}
+li .t{flex:1;min-width:0}
+li a{color:var(--text);text-decoration:none;font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li .note{white-space:pre-wrap;overflow-wrap:anywhere}
+li small{color:var(--muted);font-size:13px;display:block}
+li.read a,li.read .note{color:var(--muted);text-decoration:line-through;font-weight:400}
+li input[type=checkbox]{flex:none;width:20px;height:20px;margin-top:3px;accent-color:var(--accent)}
+li .x{flex:none;border:none;background:none;color:var(--muted);font-size:22px;line-height:1;padding:0 8px}
+.empty{color:var(--muted);padding:24px 0}
+footer{margin-top:24px;display:flex;gap:16px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<main>
+  <h1>Save for Later</h1>
+  <form id="f">
+    <textarea id="u" placeholder="Paste a link, a note, or anything" aria-label="New item" rows="1"></textarea>
+    <button class="primary" type="submit">Add</button>
+  </form>
+  <p id="msg" role="status"></p>
+  <div class="bar">
+    <div class="tabs" id="tabs">
+      <button type="button" data-f="all" aria-pressed="true">All</button>
+      <button type="button" data-f="unread" aria-pressed="false">To do</button>
+      <button type="button" data-f="read" aria-pressed="false">Done</button>
+    </div>
+    <span><span id="count"></span> <button id="clear" class="link" type="button" hidden>Clear done</button></span>
+  </div>
+  <ul id="list"></ul>
+  <p class="empty" id="empty"></p>
+  <footer>
+    <button class="link" id="exp" type="button">Export backup</button>
+    <button class="link" id="imp" type="button">Import backup</button>
+    <input id="file" type="file" accept="application/json" hidden>
+  </footer>
+</main>
+<script>
+const KEY="save-later:v1", $=id=>document.getElementById(id);
+let items=[], filter="all";
+try{items=JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){items=[]}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){$("msg").textContent="Couldn’t save. Storage may be full or blocked."}}
+function asUrl(s){
+  s=s.trim(); if(/\s/.test(s)) return null;
+  if(!/^https?:\/\//i.test(s)){ if(!/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(s)) return null; s="https://"+s; }
+  try{const u=new URL(s); return /^https?:$/.test(u.protocol)?u.href:null}catch(e){return null}
+}
+function host(h){try{return new URL(h).hostname.replace(/^www\./,"")}catch(e){return ""}}
+function render(){
+  const ul=$("list"); ul.innerHTML="";
+  const shown=items.filter(it=>filter==="all"||(filter==="read"?it.read:!it.read));
+  shown.forEach(it=>{
+    const li=document.createElement("li"); if(it.read) li.className="read";
+    const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=!!it.read; cb.setAttribute("aria-label","Mark as done");
+    cb.onchange=()=>{it.read=cb.checked;save();render()};
+    const t=document.createElement("div"); t.className="t";
+    if(it.kind==="link"){
+      const a=document.createElement("a"); a.href=it.text; a.target="_blank"; a.rel="noopener noreferrer"; a.textContent=it.text.replace(/^https?:\/\/(www\.)?/,"");
+      const s=document.createElement("small"); s.textContent=host(it.text); t.append(a,s);
+    } else {const p=document.createElement("div"); p.className="note"; p.textContent=it.text; t.append(p)}
+    const x=document.createElement("button"); x.className="x"; x.textContent="×"; x.setAttribute("aria-label","Delete item");
+    x.onclick=()=>{items=items.filter(i=>i!==it);save();render()};
+    li.append(cb,t,x); ul.append(li);
+  });
+  $("count").textContent=items.length?items.filter(i=>!i.read).length+" to do":"";
+  $("empty").hidden=shown.length>0;
+  $("empty").textContent=items.length?"Nothing here.":"Nothing saved yet. Paste something above.";
+  $("clear").hidden=!items.some(i=>i.read);
+  $("tabs").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.f===filter)));
+}
+function add(text){
+  text=text.trim(); if(!text) return false;
+  const url=asUrl(text), rec={id:Date.now()+"-"+Math.random().toString(36).slice(2,7),kind:url?"link":"note",text:url||text,read:false,added:Date.now()};
+  if(items.some(i=>i.text===rec.text)){$("msg").textContent="Already saved.";return false}
+  items.unshift(rec); save(); render(); return true;
+}
+$("f").onsubmit=e=>{e.preventDefault();$("msg").textContent="";if(!$("u").value.trim()){$("msg").textContent="Type or paste something first.";return}if(add($("u").value))$("u").value=""};
+$("clear").onclick=()=>{items=items.filter(i=>!i.read);save();render()};
+$("tabs").onclick=e=>{const b=e.target.closest("button");if(b){filter=b.dataset.f;render()}};
+$("exp").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(items,null,1)],{type:"application/json"}));
+  a.download="save-later-backup.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("imp").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{
+    const data=JSON.parse(await f.text()); let n=0;
+    if(!Array.isArray(data)) throw 0;
+    data.forEach(d=>{if(d&&typeof d.text==="string"&&!items.some(i=>i.text===d.text)){items.push({id:d.id||Date.now()+"-"+n,kind:d.kind==="link"?"link":"note",text:d.text,read:!!d.read,added:d.added||Date.now()});n++}});
+    items.sort((a,b)=>b.added-a.added); save(); render(); $("msg").textContent="Imported "+n+" items.";
+  }catch(err){$("msg").textContent="That file isn’t a valid backup."}
+  e.target.value="";
+};
+// Android share sheet: receive shared links/text
+const p=new URLSearchParams(location.search);
+const shared=[p.get("url"),p.get("text")].filter(Boolean).join(" ").trim();
+if(shared){add(asUrl(shared.split(/\s+/).find(w=>asUrl(w))||"")||shared); history.replaceState(null,"",location.pathname)}
+render();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
